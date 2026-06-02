@@ -27,6 +27,8 @@ type RequestContext struct {
 // Provider 按凭据 endpoint 字段（或 config.DefaultEndpoint）选择实现
 type KiroEndpoint interface {
 	Name() string
+	// ContentType 返回 API 请求体的 Content-Type；Provider 据此设置请求头
+	ContentType() string
 	APIURL(ctx *RequestContext) string
 	McpURL(ctx *RequestContext) string
 	UsageLimitsURL(ctx *RequestContext) string
@@ -42,22 +44,46 @@ type KiroEndpoint interface {
 	// 错误识别
 	IsMonthlyRequestLimit(body []byte) bool
 	IsBearerTokenInvalid(body []byte) bool
+	// IsAccountThrottled 判断响应体是否为账号级临时风控（429 + suspicious activity）
+	IsAccountThrottled(body []byte) bool
 }
+
+// quotaExhaustedReasons 触发"额度耗尽 → 标记并切换"的 reason 取值集合：
+//   - MONTHLY_REQUEST_COUNT: 月度请求额度用尽
+//   - OVERAGE_REQUEST_LIMIT_EXCEEDED: 超额额度也耗尽
+var quotaExhaustedReasons = []string{"MONTHLY_REQUEST_COUNT", "OVERAGE_REQUEST_LIMIT_EXCEEDED"}
 
 // defaultIsMonthlyRequestLimit 匹配顶层 reason 和嵌套 error.reason
 func defaultIsMonthlyRequestLimit(body []byte) bool {
-	if bytes.Contains(body, []byte("MONTHLY_REQUEST_COUNT")) {
-		return true
+	hit := false
+	for _, r := range quotaExhaustedReasons {
+		if bytes.Contains(body, []byte(r)) {
+			hit = true
+			break
+		}
+	}
+	if !hit {
+		return false
 	}
 	var obj map[string]any
 	if err := json.Unmarshal(body, &obj); err != nil {
-		return false
+		// body 非 JSON 但包含关键词（兼容简单文本响应）
+		return true
 	}
-	if s, ok := obj["reason"].(string); ok && s == "MONTHLY_REQUEST_COUNT" {
+	if s, ok := obj["reason"].(string); ok && containsString(quotaExhaustedReasons, s) {
 		return true
 	}
 	if errObj, ok := obj["error"].(map[string]any); ok {
-		if s, ok := errObj["reason"].(string); ok && s == "MONTHLY_REQUEST_COUNT" {
+		if s, ok := errObj["reason"].(string); ok && containsString(quotaExhaustedReasons, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
 			return true
 		}
 	}
@@ -66,6 +92,15 @@ func defaultIsMonthlyRequestLimit(body []byte) bool {
 
 func defaultIsBearerTokenInvalid(body []byte) bool {
 	return bytes.Contains(body, []byte("The bearer token included in the request is invalid"))
+}
+
+// defaultIsAccountThrottled 识别账号级临时风控。
+// 上游 Kiro/Q-Developer 风控返回 429 + 类似 "Due to suspicious activity, we are
+// imposing temporary limits ..."；与普通 429（high traffic）的差异在于同时提到
+// "suspicious activity" 与 "temporary limits"，且只针对当前账号，故障转移后可恢复。
+func defaultIsAccountThrottled(body []byte) bool {
+	return bytes.Contains(body, []byte("suspicious activity")) &&
+		bytes.Contains(body, []byte("temporary limits"))
 }
 
 // ============================================================================
@@ -79,6 +114,8 @@ type IdeEndpoint struct{}
 func NewIdeEndpoint() *IdeEndpoint { return &IdeEndpoint{} }
 
 func (e *IdeEndpoint) Name() string { return IDEEndpointName }
+
+func (e *IdeEndpoint) ContentType() string { return "application/json" }
 
 func (e *IdeEndpoint) host(ctx *RequestContext) string {
 	return fmt.Sprintf("q.%s.amazonaws.com", ctx.Credentials.EffectiveAPIRegion(*ctx.Config))
@@ -154,4 +191,8 @@ func (e *IdeEndpoint) IsMonthlyRequestLimit(body []byte) bool {
 
 func (e *IdeEndpoint) IsBearerTokenInvalid(body []byte) bool {
 	return defaultIsBearerTokenInvalid(body)
+}
+
+func (e *IdeEndpoint) IsAccountThrottled(body []byte) bool {
+	return defaultIsAccountThrottled(body)
 }

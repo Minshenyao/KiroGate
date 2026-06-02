@@ -16,10 +16,10 @@ type ProxySettings struct {
 }
 
 type cacheKey struct {
-	proxy    string
-	user     string
-	pass     string
-	timeout  time.Duration
+	proxy   string
+	user    string
+	pass    string
+	timeout time.Duration
 }
 
 var (

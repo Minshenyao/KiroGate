@@ -195,7 +195,7 @@ func parseHeaders(data []byte) (map[string]string, error) {
 	return headers, nil
 }
 
-func BuildAnthropicResponse(body []byte, req *MessagesRequest, estimatedInputTokens int, toolNameMap map[string]string) (*AnthropicResponse, error) {
+func BuildAnthropicResponse(body []byte, req *MessagesRequest, estimatedInputTokens int, toolNameMap map[string]string, cacheCreation, cacheRead int) (*AnthropicResponse, error) {
 	frames, err := ParseEventStream(body)
 	if err != nil {
 		return nil, err
@@ -292,8 +292,10 @@ func BuildAnthropicResponse(body []byte, req *MessagesRequest, estimatedInputTok
 		StopReason:   stopReason,
 		StopSequence: nil,
 		Usage: Usage{
-			InputTokens:  max(finalInputTokens, 1),
-			OutputTokens: max(estimateOutputTokens(contentParts), 1),
+			InputTokens:              max(finalInputTokens, 1),
+			OutputTokens:             max(estimateOutputTokens(contentParts), 1),
+			CacheCreationInputTokens: cacheCreation,
+			CacheReadInputTokens:     cacheRead,
 		},
 	}
 

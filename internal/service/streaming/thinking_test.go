@@ -25,8 +25,8 @@ func TestFindRealThinkingEndTagWithSuffix(t *testing.T) {
 		want int
 	}{
 		{"abc</thinking>\n\nmore", 3},
-		{"abc</thinking>", -1},    // 后续字节不足
-		{"abc</thinking>x", -1},   // 不是 \n\n
+		{"abc</thinking>", -1},       // 后续字节不足
+		{"abc</thinking>x", -1},      // 不是 \n\n
 		{"foo`</thinking>`\n\n", -1}, // 被引号包裹
 	}
 	for _, tc := range cases {

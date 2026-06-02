@@ -33,9 +33,11 @@ type streamProcessor struct {
 	toolNameMap        map[string]string
 	hasToolUse         bool
 	hasNonThinking     bool
+	cacheCreation      int
+	cacheRead          int
 }
 
-func newStreamProcessor(model string, estimatedInput int, toolNameMap map[string]string) *streamProcessor {
+func newStreamProcessor(model string, estimatedInput int, toolNameMap map[string]string, cacheCreation, cacheRead int) *streamProcessor {
 	return &streamProcessor{
 		messageID:          newMessageID(),
 		model:              model,
@@ -48,6 +50,8 @@ func newStreamProcessor(model string, estimatedInput int, toolNameMap map[string
 		toolBlockIndices:   map[string]int{},
 		toolBlockOpen:      map[string]bool{},
 		toolNameMap:        toolNameMap,
+		cacheCreation:      cacheCreation,
+		cacheRead:          cacheRead,
 	}
 }
 
@@ -66,8 +70,10 @@ func (p *streamProcessor) initialEvents() []streamSSEEvent {
 					"stop_reason":   nil,
 					"stop_sequence": nil,
 					"usage": map[string]any{
-						"input_tokens":  p.estimatedInput,
-						"output_tokens": 0,
+						"input_tokens":                p.estimatedInput,
+						"output_tokens":               0,
+						"cache_creation_input_tokens": p.cacheCreation,
+						"cache_read_input_tokens":     p.cacheRead,
 					},
 				},
 			},
@@ -483,8 +489,10 @@ func (p *streamProcessor) finalEvents() []streamSSEEvent {
 					"stop_sequence": nil,
 				},
 				"usage": map[string]any{
-					"input_tokens":  max(p.actualInput, 1),
-					"output_tokens": max(p.outputTokens, 1),
+					"input_tokens":                max(p.actualInput, 1),
+					"output_tokens":               max(p.outputTokens, 1),
+					"cache_creation_input_tokens": p.cacheCreation,
+					"cache_read_input_tokens":     p.cacheRead,
 				},
 			},
 		},
@@ -498,4 +506,3 @@ func (p *streamProcessor) finalEvents() []streamSSEEvent {
 
 	return events
 }
-

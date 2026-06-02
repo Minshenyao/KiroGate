@@ -8,6 +8,7 @@ import (
 	"github.com/anthropics/kiro-api-go/internal/model"
 	"github.com/anthropics/kiro-api-go/internal/platform/logging"
 	"github.com/anthropics/kiro-api-go/internal/platform/respond"
+	"github.com/anthropics/kiro-api-go/internal/service/promptcache"
 	"github.com/anthropics/kiro-api-go/internal/service/provider"
 	"github.com/anthropics/kiro-api-go/internal/service/streaming"
 	"github.com/anthropics/kiro-api-go/internal/service/tokens"
@@ -19,10 +20,11 @@ var logger = logging.Logger
 
 type MessageHandler struct {
 	provider *provider.Provider
+	cache    *promptcache.Cache
 }
 
-func NewMessageHandler(p *provider.Provider) *MessageHandler {
-	return &MessageHandler{provider: p}
+func NewMessageHandler(p *provider.Provider, cache *promptcache.Cache) *MessageHandler {
+	return &MessageHandler{provider: p, cache: cache}
 }
 
 func Health(w http.ResponseWriter, _ *http.Request) {
@@ -82,8 +84,10 @@ func (h *MessageHandler) Messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheCreation, cacheRead := h.cache.ComputeCacheUsage(&req)
+
 	if req.Stream {
-		streaming.HandleMessagesStream(w, r, h.provider, req)
+		streaming.HandleMessagesStream(w, r, h.provider, req, cacheCreation, cacheRead)
 		return
 	}
 
@@ -105,7 +109,7 @@ func (h *MessageHandler) Messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := streaming.BuildAnthropicResponse(result.Body, &req, inputTokens, conv.ToolNameMap)
+	resp, err := streaming.BuildAnthropicResponse(result.Body, &req, inputTokens, conv.ToolNameMap, cacheCreation, cacheRead)
 	if err != nil {
 		respond.APIError(w, http.StatusBadGateway, "api_error", "上游响应解析失败: "+err.Error())
 		return
@@ -135,7 +139,8 @@ func (h *MessageHandler) MessagesCC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Stream {
-		streaming.HandleMessagesStreamBuffered(w, r, h.provider, req)
+		cacheCreation, cacheRead := h.cache.ComputeCacheUsage(&req)
+		streaming.HandleMessagesStreamBuffered(w, r, h.provider, req, cacheCreation, cacheRead)
 		return
 	}
 

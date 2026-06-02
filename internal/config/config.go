@@ -41,6 +41,9 @@ type Config struct {
 	SuspendedRecoveryIntervalSeconds int    `json:"suspendedRecoveryIntervalSeconds,omitempty"`
 	SuspendedRecoveryTimeoutSeconds  int    `json:"suspendedRecoveryTimeoutSeconds,omitempty"`
 	SuspendedRecoveryWorkers         int    `json:"suspendedRecoveryWorkers,omitempty"`
+	AccountThrottleFailover          bool   `json:"accountThrottleFailover"`
+	AccountThrottleCooldownSeconds   int    `json:"accountThrottleCooldownSeconds,omitempty"`
+	PromptCacheEnabled               bool   `json:"promptCacheEnabled"`
 }
 
 func DefaultConfig() Config {
@@ -64,6 +67,9 @@ func DefaultConfig() Config {
 		SuspendedRecoveryIntervalSeconds: 300,
 		SuspendedRecoveryTimeoutSeconds:  70,
 		SuspendedRecoveryWorkers:         8,
+		AccountThrottleFailover:          true,
+		AccountThrottleCooldownSeconds:   1800,
+		PromptCacheEnabled:               true,
 	}
 }
 
@@ -141,6 +147,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if cfg.SuspendedRecoveryWorkers > 64 {
 		cfg.SuspendedRecoveryWorkers = 64
+	}
+	if cfg.AccountThrottleCooldownSeconds <= 0 {
+		cfg.AccountThrottleCooldownSeconds = 1800
 	}
 
 	return cfg, nil

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	"github.com/anthropics/kiro-api-go/internal/config"
 	"github.com/anthropics/kiro-api-go/internal/platform/logging"
 	"github.com/anthropics/kiro-api-go/internal/service/credential"
+	"github.com/anthropics/kiro-api-go/internal/service/promptcache"
 	"github.com/anthropics/kiro-api-go/internal/service/provider"
 	"github.com/anthropics/kiro-api-go/internal/service/tokens"
 )
@@ -83,7 +85,14 @@ func main() {
 
 	tokens.InstallRemoteCountTokens(cfg)
 
-	mux := router.Build(cfg, tokenManager, upstreamProvider)
+	var promptCache *promptcache.Cache
+	if cfg.PromptCacheEnabled {
+		promptCache = promptcache.New(promptCachePath(cfg, credentialsPath))
+		promptCache.StartBackground()
+		logger.Info("提示词缓存已启用")
+	}
+
+	mux := router.Build(cfg, tokenManager, upstreamProvider, promptCache)
 
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	server := &http.Server{
@@ -100,6 +109,9 @@ func main() {
 		<-sigCh
 		logger.Info("收到退出信号，保存统计数据...")
 		tokenManager.FlushStats()
+		if promptCache != nil {
+			promptCache.FlushToDisk()
+		}
 		os.Exit(0)
 	}()
 
@@ -169,4 +181,18 @@ func defaultStr(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// promptCachePath 推导提示词缓存落盘路径：
+//   - 目录模式：写入凭据目录下的 _prompt_cache.json（下划线前缀不会被当作凭据）
+//   - 单文件模式：写入凭据文件同目录的 prompt_cache.json
+//   - 都没有：当前目录 prompt_cache.json
+func promptCachePath(cfg config.Config, credentialsPath string) string {
+	if dir := strings.TrimSpace(cfg.CredentialsDir); dir != "" {
+		return filepath.Join(dir, "_prompt_cache.json")
+	}
+	if p := strings.TrimSpace(credentialsPath); p != "" {
+		return filepath.Join(filepath.Dir(p), "prompt_cache.json")
+	}
+	return "prompt_cache.json"
 }

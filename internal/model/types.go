@@ -21,7 +21,8 @@ type Message struct {
 }
 
 type SystemMessage struct {
-	Text string `json:"text"`
+	Text         string        `json:"text"`
+	CacheControl *CacheControl `json:"cache_control,omitempty"`
 }
 
 type SystemMessages []SystemMessage
@@ -71,16 +72,24 @@ type CountTokensResponse struct {
 }
 
 type ContentBlock struct {
-	Type      string          `json:"type"`
-	Text      string          `json:"text,omitempty"`
-	Thinking  string          `json:"thinking,omitempty"`
-	Content   json.RawMessage `json:"content,omitempty"`
-	ToolUseID string          `json:"tool_use_id,omitempty"`
-	Name      string          `json:"name,omitempty"`
-	Input     json.RawMessage `json:"input,omitempty"`
-	ID        string          `json:"id,omitempty"`
-	IsError   *bool           `json:"is_error,omitempty"`
-	Source    *ImageSource    `json:"source,omitempty"`
+	Type         string          `json:"type"`
+	Text         string          `json:"text,omitempty"`
+	Thinking     string          `json:"thinking,omitempty"`
+	Content      json.RawMessage `json:"content,omitempty"`
+	ToolUseID    string          `json:"tool_use_id,omitempty"`
+	Name         string          `json:"name,omitempty"`
+	Input        json.RawMessage `json:"input,omitempty"`
+	ID           string          `json:"id,omitempty"`
+	IsError      *bool           `json:"is_error,omitempty"`
+	Source       *ImageSource    `json:"source,omitempty"`
+	CacheControl *CacheControl   `json:"cache_control,omitempty"`
+}
+
+// CacheControl 对应 Anthropic 协议中的 cache_control 断点。
+// 出现在 system / tools / content block 上，标记一个提示词缓存前缀段。
+type CacheControl struct {
+	Type string `json:"type"`
+	TTL  string `json:"ttl,omitempty"`
 }
 
 type KiroRequest struct {
@@ -153,8 +162,10 @@ type ResponsePart struct {
 }
 
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 }
 
 type RequestMetadata struct {
@@ -178,12 +189,13 @@ type OutputConfig struct {
 }
 
 type AnthropicTool struct {
-	Type        string         `json:"type,omitempty"`
-	Name        string         `json:"name,omitempty"`
-	Description string         `json:"description,omitempty"`
-	InputSchema map[string]any `json:"input_schema,omitempty"`
-	MaxUses     int            `json:"max_uses,omitempty"`
-	Raw         map[string]any `json:"-"`
+	Type         string         `json:"type,omitempty"`
+	Name         string         `json:"name,omitempty"`
+	Description  string         `json:"description,omitempty"`
+	InputSchema  map[string]any `json:"input_schema,omitempty"`
+	MaxUses      int            `json:"max_uses,omitempty"`
+	CacheControl *CacheControl  `json:"cache_control,omitempty"`
+	Raw          map[string]any `json:"-"`
 }
 
 type ImageSource struct {
@@ -246,6 +258,7 @@ var modelFamilySpecs = []modelFamilySpec{
 	{
 		Aliases: []string{"sonnet"},
 		Versions: []modelVersionSpec{
+			{Aliases: []string{"48"}, Target: "claude-sonnet-4.8"},
 			{Aliases: []string{"46"}, Target: "claude-sonnet-4.6"},
 			{Aliases: []string{"45"}, Target: "claude-sonnet-4.5"},
 		},
@@ -254,6 +267,8 @@ var modelFamilySpecs = []modelFamilySpec{
 	{
 		Aliases: []string{"opus"},
 		Versions: []modelVersionSpec{
+			{Aliases: []string{"48"}, Target: "claude-opus-4.8"},
+			{Aliases: []string{"47"}, Target: "claude-opus-4.7"},
 			{Aliases: []string{"45"}, Target: "claude-opus-4.5"},
 			{Aliases: []string{"46"}, Target: "claude-opus-4.6"},
 		},
@@ -323,9 +338,21 @@ type SupportedModel struct {
 // 拓展方式：向此切片追加新的 SupportedModel，并确保 MapModel 能正确解析其 ID。
 // 带 "-thinking" 后缀的变种无需额外映射：translator.applyThinkingOverride 基于后缀自动启用 thinking。
 var supportedModels = []SupportedModel{
-	{ID: "claude-sonnet-4-5-20250929", DisplayName: "Claude Sonnet 4.5", Created: 1727568000, MaxTokens: 64000},
+	{ID: "claude-opus-4-8", DisplayName: "Claude Opus 4.8", Created: 1779897600, MaxTokens: 64000},
+	{ID: "claude-opus-4-8-thinking", DisplayName: "Claude Opus 4.8 (Thinking)", Created: 1779897600, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-8", DisplayName: "Claude Sonnet 4.8", Created: 1779897600, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-8-thinking", DisplayName: "Claude Sonnet 4.8 (Thinking)", Created: 1779897600, MaxTokens: 64000},
+	{ID: "claude-opus-4-7", DisplayName: "Claude Opus 4.7", Created: 1776276000, MaxTokens: 64000},
+	{ID: "claude-opus-4-7-thinking", DisplayName: "Claude Opus 4.7 (Thinking)", Created: 1776276000, MaxTokens: 64000},
+	{ID: "claude-opus-4-6", DisplayName: "Claude Opus 4.6", Created: 1770163200, MaxTokens: 64000},
+	{ID: "claude-opus-4-6-thinking", DisplayName: "Claude Opus 4.6 (Thinking)", Created: 1770163200, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6", Created: 1771286400, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-6-thinking", DisplayName: "Claude Sonnet 4.6 (Thinking)", Created: 1771286400, MaxTokens: 64000},
+	{ID: "claude-opus-4-5-20251101", DisplayName: "Claude Opus 4.5", Created: 1763942400, MaxTokens: 64000},
+	{ID: "claude-opus-4-5-20251101-thinking", DisplayName: "Claude Opus 4.5 (Thinking)", Created: 1763942400, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-5-20250929", DisplayName: "Claude Sonnet 4.5", Created: 1759104000, MaxTokens: 64000},
+	{ID: "claude-sonnet-4-5-20250929-thinking", DisplayName: "Claude Sonnet 4.5 (Thinking)", Created: 1759104000, MaxTokens: 64000},
 	{ID: "claude-haiku-4-5-20251001", DisplayName: "Claude Haiku 4.5", Created: 1759276800, MaxTokens: 64000},
-	{ID: "claude-sonnet-4-5-20250929-thinking", DisplayName: "Claude Sonnet 4.5 (Thinking)", Created: 1727568000, MaxTokens: 64000},
 	{ID: "claude-haiku-4-5-20251001-thinking", DisplayName: "Claude Haiku 4.5 (Thinking)", Created: 1759276800, MaxTokens: 64000},
 }
 
@@ -355,7 +382,9 @@ func ContextWindowSize(name string) int {
 	if !ok {
 		return 200000
 	}
-	if mapped == "claude-sonnet-4.6" || mapped == "claude-opus-4.6" {
+	switch mapped {
+	case "claude-sonnet-4.6", "claude-sonnet-4.8",
+		"claude-opus-4.6", "claude-opus-4.7", "claude-opus-4.8":
 		return 1000000
 	}
 	return 200000

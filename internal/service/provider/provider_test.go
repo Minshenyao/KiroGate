@@ -20,6 +20,8 @@ type testEndpoint struct{}
 
 func (e testEndpoint) Name() string { return "test" }
 
+func (e testEndpoint) ContentType() string { return "application/json" }
+
 func (e testEndpoint) APIURL(_ *RequestContext) string { return "http://127.0.0.1" }
 
 func (e testEndpoint) McpURL(_ *RequestContext) string { return "http://127.0.0.1" }
@@ -38,6 +40,11 @@ func (e testEndpoint) IsMonthlyRequestLimit(body []byte) bool {
 
 func (e testEndpoint) IsBearerTokenInvalid(body []byte) bool {
 	return strings.Contains(string(body), "The bearer token included in the request is invalid")
+}
+
+func (e testEndpoint) IsAccountThrottled(body []byte) bool {
+	return strings.Contains(string(body), "suspicious activity") &&
+		strings.Contains(string(body), "temporary limits")
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

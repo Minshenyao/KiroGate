@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func handleMessagesStream(w http.ResponseWriter, r *http.Request, provider *Provider, req MessagesRequest) {
+func handleMessagesStream(w http.ResponseWriter, r *http.Request, provider *Provider, req MessagesRequest, cacheCreation, cacheRead int) {
 	conv, err := ConvertMessagesRequest(&req)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -38,7 +38,7 @@ func handleMessagesStream(w http.ResponseWriter, r *http.Request, provider *Prov
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	processor := newStreamProcessor(req.Model, inputTokens, conv.ToolNameMap)
+	processor := newStreamProcessor(req.Model, inputTokens, conv.ToolNameMap, cacheCreation, cacheRead)
 	writeSSEEvents(w, processor.initialEvents())
 	flusher.Flush()
 
@@ -94,7 +94,7 @@ func handleMessagesStream(w http.ResponseWriter, r *http.Request, provider *Prov
 
 // handleMessagesStreamBuffered 缓冲模式：等待上游流结束并从 contextUsageEvent 计算准确
 // 的 input_tokens 后再一次性下发所有事件；期间每 25s 发送 ping 保活
-func handleMessagesStreamBuffered(w http.ResponseWriter, r *http.Request, provider *Provider, req MessagesRequest) {
+func handleMessagesStreamBuffered(w http.ResponseWriter, r *http.Request, provider *Provider, req MessagesRequest, cacheCreation, cacheRead int) {
 	conv, err := ConvertMessagesRequest(&req)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -125,7 +125,7 @@ func handleMessagesStreamBuffered(w http.ResponseWriter, r *http.Request, provid
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	processor := newStreamProcessor(req.Model, inputTokens, conv.ToolNameMap)
+	processor := newStreamProcessor(req.Model, inputTokens, conv.ToolNameMap, cacheCreation, cacheRead)
 	buffered := processor.initialEvents()
 
 	// 上游读取协程：把 body 拆分成 chunk 送到 channel

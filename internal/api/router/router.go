@@ -10,14 +10,15 @@ import (
 	"github.com/anthropics/kiro-api-go/internal/config"
 	"github.com/anthropics/kiro-api-go/internal/platform/logging"
 	"github.com/anthropics/kiro-api-go/internal/service/credential"
+	"github.com/anthropics/kiro-api-go/internal/service/promptcache"
 	"github.com/anthropics/kiro-api-go/internal/service/provider"
 )
 
 var logger = logging.Logger
 
-func Build(cfg config.Config, tm *credential.TokenManager, p *provider.Provider) *http.ServeMux {
+func Build(cfg config.Config, tm *credential.TokenManager, p *provider.Provider, cache *promptcache.Cache) *http.ServeMux {
 	mux := http.NewServeMux()
-	msgHandler := handler.NewMessageHandler(p)
+	msgHandler := handler.NewMessageHandler(p, cache)
 
 	mux.Handle("/healthz", http.HandlerFunc(handler.Health))
 	mux.Handle("/v1/models", middleware.WithAPIKey(cfg.APIKey, http.HandlerFunc(handler.Models)))

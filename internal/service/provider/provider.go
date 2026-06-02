@@ -31,6 +31,7 @@ type RequestContext = endpoint.RequestContext
 type KiroRequest = model.KiroRequest
 
 const IDEEndpointName = endpoint.IDEEndpointName
+const CLIEndpointName = endpoint.CLIEndpointName
 
 var logger = logging.Logger
 
@@ -40,6 +41,10 @@ var buildHTTPClient = func(proxy *httpclient.ProxySettings, timeout time.Duratio
 
 func NewIdeEndpoint() *endpoint.IdeEndpoint {
 	return endpoint.NewIdeEndpoint()
+}
+
+func NewCliEndpoint() *endpoint.CliEndpoint {
+	return endpoint.NewCliEndpoint()
 }
 
 func GenerateMachineID(cfg Config, cred Credential) string {
@@ -91,6 +96,7 @@ func (e *UpstreamError) Error() string {
 func NewProvider(cfg Config, tokenManager *TokenManager) *Provider {
 	endpoints := map[string]KiroEndpoint{
 		IDEEndpointName: NewIdeEndpoint(),
+		CLIEndpointName: NewCliEndpoint(),
 	}
 	def := strings.TrimSpace(cfg.DefaultEndpoint)
 	if def == "" {
@@ -351,6 +357,21 @@ func (p *Provider) handleNonSuccess(
 		}, nil
 
 	case status == http.StatusTooManyRequests:
+		// 429 + suspicious activity = 账号级临时风控：仅当前凭据被针对，
+		// 冷却较长时间并立即故障转移到其它凭据（受配置开关控制）。
+		if p.config.AccountThrottleFailover && ep.IsAccountThrottled(body) {
+			cooldown := time.Duration(p.config.AccountThrottleCooldownSeconds) * time.Second
+			if cooldown <= 0 {
+				cooldown = 30 * time.Minute
+			}
+			p.tokenManager.MarkRateLimited(idx, cooldown, "ACCOUNT_THROTTLED")
+			logger.Warn("账号级风控（suspicious activity），冷却并切换凭据",
+				"credential_id", cred.ID, "cooldown", cooldown.String())
+			return retryDecision{
+				err: fmt.Errorf("凭据 #%d 触发账号级风控 (429)，已冷却 %s 并切换", cred.ID, cooldown.String()),
+			}, nil
+		}
+		// 普通 429（上游过载/限速）：短冷却 + 故障转移 + 退避
 		p.tokenManager.MarkRateLimited(idx, 2*time.Minute, "HTTP_429")
 		logger.Warn("账号被标记为限流冷却", "credential_id", cred.ID, "cooldown", "2m")
 		return retryDecision{
@@ -437,7 +458,7 @@ func (p *Provider) callOnce(ctx context.Context, req *KiroRequest, cred Credenti
 	if err != nil {
 		return nil, 0, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Content-Type", ep.ContentType())
 	ep.DecorateAPI(httpReq, rctx)
 
 	client := buildHTTPClient(cred.EffectiveProxy(p.config), 12*time.Minute)
@@ -475,7 +496,7 @@ func (p *Provider) callStreamOnce(ctx context.Context, req *KiroRequest, cred Cr
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Content-Type", ep.ContentType())
 	ep.DecorateAPI(httpReq, rctx)
 
 	client := buildHTTPClient(cred.EffectiveProxy(p.config), 12*time.Minute)
